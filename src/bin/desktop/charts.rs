@@ -107,48 +107,61 @@ impl Charts {
         });
         ui.horizontal_top(|ui| {
             ui.group(|ui| {
-                ui.set_width(WIDTH as f32);
-                ui.strong("Monthly spending by category");
-                match &self.pie {
-                    Ok(Some(texture)) => {
-                        ui.image(texture);
-                        egui::ScrollArea::vertical()
-                            .id_salt("spending_categories")
-                            .max_height(82.0)
-                            .show(ui, |ui| {
-                                for (i, (name, &value)) in self.summary.spending.iter().enumerate()
-                                {
-                                    let RGBColor(r, g, b) = PALETTE[i % PALETTE.len()];
-                                    ui.horizontal(|ui| {
-                                        ui.colored_label(egui::Color32::from_rgb(r, g, b), "●");
-                                        ui.label(format!(
-                                            "{name} · {} ({:.1}%)",
-                                            money(value),
-                                            100.0 * value as f64 / self.summary.expenses as f64
-                                        ));
-                                    });
-                                }
-                            });
+                ui.vertical(|ui| {
+                    ui.set_width(WIDTH as f32);
+                    ui.strong("Monthly spending by category");
+                    match &self.pie {
+                        Ok(Some(texture)) => {
+                            ui.image(texture);
+                            egui::ScrollArea::vertical()
+                                .id_salt("spending_categories")
+                                .max_height(82.0)
+                                .show(ui, |ui| {
+                                    for (i, (name, &value)) in
+                                        self.summary.spending.iter().enumerate()
+                                    {
+                                        let RGBColor(r, g, b) = PALETTE[i % PALETTE.len()];
+                                        ui.horizontal(|ui| {
+                                            let (swatch, _) = ui.allocate_exact_size(
+                                                egui::vec2(9.0, 9.0),
+                                                egui::Sense::hover(),
+                                            );
+                                            ui.painter().circle_filled(
+                                                swatch.center(),
+                                                4.0,
+                                                egui::Color32::from_rgb(r, g, b),
+                                            );
+                                            ui.label(format!(
+                                                "{name} · {} ({:.1}%)",
+                                                money(value),
+                                                100.0 * value as f64 / self.summary.expenses as f64
+                                            ));
+                                        });
+                                    }
+                                });
+                        }
+                        Ok(None) => {
+                            ui.label("No expenses for this month.");
+                        }
+                        Err(message) => {
+                            ui.label(message);
+                        }
                     }
-                    Ok(None) => {
-                        ui.label("No expenses for this month.");
-                    }
-                    Err(message) => {
-                        ui.label(message);
-                    }
-                }
+                })
             });
             ui.group(|ui| {
-                ui.set_width(WIDTH as f32);
-                ui.strong("Daily net cash flow");
-                match &self.line {
-                    Ok(texture) => {
-                        ui.image(texture);
+                ui.vertical(|ui| {
+                    ui.set_width(WIDTH as f32);
+                    ui.strong("Daily net cash flow");
+                    match &self.line {
+                        Ok(texture) => {
+                            ui.image(texture);
+                        }
+                        Err(message) => {
+                            ui.label(message);
+                        }
                     }
-                    Err(message) => {
-                        ui.label(message);
-                    }
-                }
+                })
             });
         });
     }

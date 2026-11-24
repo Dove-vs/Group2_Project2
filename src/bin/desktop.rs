@@ -448,7 +448,7 @@ fn main() -> eframe::Result {
             ..Default::default()
         },
         Box::new(move |creation| {
-            creation.egui_ctx.set_visuals(egui::Visuals::dark());
+            creation.egui_ctx.set_theme(egui::ThemePreference::Dark);
             let mut ledger = Ledger {
                 client,
                 api: format!("http://{address}/api"),

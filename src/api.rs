@@ -1,6 +1,6 @@
 //! Actix JSON routes and SQLite persistence.
 use crate::{Account, Entry, Kind, Transaction, User};
-use actix_web::{HttpResponse, http::StatusCode, web};
+use actix_web::{HttpResponse, ResponseError, http::StatusCode, web};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
 use std::{
@@ -34,16 +34,40 @@ fn error(status: StatusCode, message: &str) -> HttpResponse {
     HttpResponse::build(status).json(json!({ "error": message }))
 }
 
-fn missing() -> HttpResponse {
-    error(StatusCode::NOT_FOUND, "Transaction not found.")
+fn missing() -> Reply {
+    Reply::json(
+        StatusCode::NOT_FOUND,
+        json!({"error": "Transaction not found."}),
+    )
 }
 
+struct Reply {
+    status: StatusCode,
+    body: Option<serde_json::Value>,
+}
+
+impl Reply {
+    fn json(status: StatusCode, value: impl serde::Serialize) -> Self {
+        Self {
+            status,
+            body: Some(json!(value)),
+        }
+    }
+
+    fn into_response(self) -> HttpResponse {
+        let mut response = HttpResponse::build(self.status);
+        match self.body {
+            Some(body) => response.json(body),
+            None => response.finish(),
+        }
+    }
+}
 async fn database(
     store: web::Data<Store>,
-    action: impl FnOnce(Connection) -> rusqlite::Result<HttpResponse> + Send + 'static,
+    action: impl FnOnce(Connection) -> rusqlite::Result<Reply> + Send + 'static,
 ) -> HttpResponse {
     match web::block(move || action(store.connect()?)).await {
-        Ok(Ok(response)) => response,
+        Ok(Ok(reply)) => reply.into_response(),
         Ok(Err(cause)) => {
             eprintln!("SQLite: {cause}");
             error(
@@ -90,7 +114,7 @@ async fn users(store: web::Data<Store>) -> HttpResponse {
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(HttpResponse::Ok().json(rows))
+        Ok(Reply::json(StatusCode::OK, rows))
     })
     .await
 }
@@ -108,7 +132,7 @@ async fn accounts(store: web::Data<Store>) -> HttpResponse {
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(HttpResponse::Ok().json(rows))
+        Ok(Reply::json(StatusCode::OK, rows))
     })
     .await
 }
@@ -122,7 +146,7 @@ async fn list(store: web::Data<Store>) -> HttpResponse {
         let rows = statement
             .query_map([], row_to_entry)?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(HttpResponse::Ok().json(rows))
+        Ok(Reply::json(StatusCode::OK, rows))
     })
     .await
 }
@@ -137,7 +161,7 @@ async fn get(store: web::Data<Store>, id: web::Path<i64>) -> HttpResponse {
             )
             .optional()?;
         Ok(row
-            .map(|row| HttpResponse::Ok().json(row))
+            .map(|row| Reply::json(StatusCode::OK, row))
             .unwrap_or_else(missing))
     })
     .await
@@ -152,25 +176,26 @@ async fn save(store: web::Data<Store>, id: Option<i64>, entry: Entry) -> HttpRes
         let account_exists: bool = connection.query_row(
             "SELECT EXISTS(SELECT 1 FROM accounts WHERE id=?1)", [entry.account_id], |row| row.get(0),
         )?;
-        if !account_exists { return Ok(error(StatusCode::BAD_REQUEST, "Account does not exist.")); }
-        let fields = params![entry.account_id, entry.kind.as_str(), entry.amount_cents, entry.date, entry.category, entry.description];
+        if !account_exists { return Ok(Reply::json(StatusCode::BAD_REQUEST, json!({"error": "Account does not exist."}))); }
+        let kind = entry.kind.as_str();
         let (id, status) = match id {
             Some(id) => {
                 let affected = connection.execute(
                     "UPDATE transactions SET account_id=?1,kind=?2,amount_cents=?3,date=?4,category=?5,description=?6 WHERE id=?7",
-                    rusqlite::params_from_iter(fields.iter().copied().chain(std::iter::once(&id as &dyn rusqlite::ToSql))),
+                    params![entry.account_id, kind, entry.amount_cents, entry.date, entry.category, entry.description, id],
                 )?;
                 if affected == 0 { return Ok(missing()); }
                 (id, StatusCode::OK)
             }
             None => {
                 connection.execute(
-                    "INSERT INTO transactions(account_id,kind,amount_cents,date,category,description) VALUES (?1,?2,?3,?4,?5,?6)", fields,
+                    "INSERT INTO transactions(account_id,kind,amount_cents,date,category,description) VALUES (?1,?2,?3,?4,?5,?6)",
+                    params![entry.account_id, kind, entry.amount_cents, entry.date, entry.category, entry.description],
                 )?;
                 (connection.last_insert_rowid(), StatusCode::CREATED)
             }
         };
-        Ok(HttpResponse::build(status).json(Transaction { id, entry }))
+        Ok(Reply::json(status, Transaction { id, entry }))
     }).await
 }
 
@@ -193,7 +218,10 @@ async fn delete(store: web::Data<Store>, id: web::Path<i64>) -> HttpResponse {
         Ok(if affected == 0 {
             missing()
         } else {
-            HttpResponse::NoContent().finish()
+            Reply {
+                status: StatusCode::NO_CONTENT,
+                body: None,
+            }
         })
     })
     .await
