@@ -4,6 +4,10 @@ Programming Language Principles (35-380) · Group 2 · Project 2
 
 A Windows desktop ledger with a loopback Actix-web JSON API and a persistent SQLite database. The desktop reads and changes data through HTTP. Plotters draws the charts from the transactions returned by the API.
 
+## Repository and instructor access
+
+[GitHub repository](https://github.com/Dove-vs/Group2_Project2) (private). Confirm the instructor's GitHub account has repository access before submission. If access is missing, invite the account and have the instructor accept the invitation.
+
 ## Start on Windows 11
 
 Install stable Rust with the MSVC toolchain and Visual Studio Build Tools with **Desktop development with C++**. From PowerShell in the project directory, run:
