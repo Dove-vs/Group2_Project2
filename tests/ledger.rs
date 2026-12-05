@@ -176,3 +176,60 @@ fn amount_parser_does_not_round() {
         assert_eq!(parse_amount(input), expected, "{input}");
     }
 }
+
+#[actix_web::test]
+async fn demo_seed_isolated_repeatable_and_editable() {
+    let dir = tempfile::tempdir().unwrap();
+    let personal = dir.path().join("finance.sqlite");
+    let demo = dir.path().join("demo.sqlite");
+    Store::open(&personal).unwrap();
+    assert!(Store::open_demo(&personal).is_err());
+    Store::open_demo(&demo).unwrap();
+    let store = Store::open_demo(&demo).unwrap();
+    let app = test::init_service(
+        App::new()
+            .app_data(web::Data::new(store))
+            .configure(configure),
+    )
+    .await;
+    let url = "/api/transactions";
+    let rows: Vec<Transaction> =
+        test::call_and_read_body_json(&app, test::TestRequest::get().uri(url).to_request()).await;
+    assert_eq!(rows.len(), 12);
+    let nov = summarize(&rows, NaiveDate::from_ymd_opt(2026, 11, 1).unwrap());
+    assert_eq!((nov.income, nov.expenses), (365000, 141165));
+    assert_eq!(nov.spending["Groceries"], 15575);
+    assert_eq!(nov.daily_net.iter().sum::<i128>(), 223835);
+    let oct = summarize(&rows, NaiveDate::from_ymd_opt(2026, 10, 1).unwrap());
+    assert_eq!((oct.income, oct.expenses), (320000, 111475));
+    let uri = format!("{url}/{}", rows[0].id);
+    assert_eq!(
+        test::call_service(&app, test::TestRequest::delete().uri(&uri).to_request())
+            .await
+            .status(),
+        204
+    );
+    drop(app);
+    let reopened = test::init_service(
+        App::new()
+            .app_data(web::Data::new(Store::open_demo(demo).unwrap()))
+            .configure(configure),
+    )
+    .await;
+    assert_eq!(
+        test::call_service(&reopened, test::TestRequest::get().uri(&uri).to_request())
+            .await
+            .status(),
+        404
+    );
+    let normal = test::init_service(
+        App::new()
+            .app_data(web::Data::new(Store::open(personal).unwrap()))
+            .configure(configure),
+    )
+    .await;
+    let normal_rows: Vec<Transaction> =
+        test::call_and_read_body_json(&normal, test::TestRequest::get().uri(url).to_request())
+            .await;
+    assert!(normal_rows.is_empty());
+}

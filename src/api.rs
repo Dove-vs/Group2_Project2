@@ -22,6 +22,33 @@ impl Store {
         Ok(store)
     }
 
+    /// Seed an empty demonstration database atomically; reject unrelated existing files.
+    pub fn open_demo(path: impl AsRef<Path>) -> rusqlite::Result<Self> {
+        let store = Self(path.as_ref().to_owned());
+        let mut connection = store.connect()?;
+        let tx = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let existing: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table')",
+            [],
+            |r| r.get(0),
+        )?;
+        if existing {
+            let marked: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM finance_demo WHERE version=1)",
+                [],
+                |r| r.get(0),
+            )?;
+            if !marked {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+        } else {
+            tx.execute_batch(include_str!("schema.sql"))?;
+            tx.execute_batch(include_str!("demo.sql"))?;
+        }
+        tx.commit()?;
+        Ok(store)
+    }
+
     fn connect(&self) -> rusqlite::Result<Connection> {
         let connection = Connection::open(&self.0)?;
         connection.busy_timeout(Duration::from_secs(3))?;
