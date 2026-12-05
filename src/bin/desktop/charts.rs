@@ -3,14 +3,14 @@ use eframe::egui;
 use finance_tracker::{Summary, money};
 use plotters::prelude::*;
 
-const WIDTH: u32 = 330;
-const HEIGHT: u32 = 222;
-const INK: RGBColor = RGBColor(202, 218, 226);
-const BACKGROUND: RGBColor = RGBColor(23, 32, 40);
+const PIE_SIZE: (u32, u32) = (640, 640);
+const LINE_SIZE: (u32, u32) = (1200, 600);
+const INK: RGBColor = RGBColor(42, 62, 85);
+const BACKGROUND: RGBColor = RGBColor(255, 255, 255);
 const PALETTE: [RGBColor; 8] = [
-    RGBColor(77, 201, 176),
-    RGBColor(109, 164, 245),
-    RGBColor(247, 186, 98),
+    RGBColor(40, 106, 181),
+    RGBColor(30, 150, 135),
+    RGBColor(217, 150, 50),
     RGBColor(230, 128, 149),
     RGBColor(171, 144, 237),
     RGBColor(157, 204, 107),
@@ -18,28 +18,37 @@ const PALETTE: [RGBColor; 8] = [
     RGBColor(224, 158, 110),
 ];
 
+fn category_color(index: usize) -> RGBColor {
+    if let Some(color) = PALETTE.get(index) {
+        return *color;
+    }
+    let color = HSLColor((index as f64 * 0.618_034).fract(), 0.65, 0.42).to_rgba();
+    RGBColor(color.0, color.1, color.2)
+}
+
 pub(super) struct Charts {
     summary: Summary,
+    categories: Vec<(String, i128)>,
     pie: Result<Option<egui::TextureHandle>, String>,
     line: Result<egui::TextureHandle, String>,
 }
 
 impl Charts {
-    pub(super) fn new(context: &egui::Context, summary: Summary) -> Self {
-        let pie = (!summary.spending.is_empty())
+    pub(super) fn new(context: &egui::Context, mut summary: Summary) -> Self {
+        let mut categories: Vec<_> = std::mem::take(&mut summary.spending).into_iter().collect();
+        categories.sort_by_key(|(_, cents)| std::cmp::Reverse(*cents));
+        let pie = (!categories.is_empty())
             .then(|| {
-                render(context, "spending", |root| {
-                    let values: Vec<_> = summary.spending.values().map(|&n| n as f64).collect();
-                    let colors: Vec<_> = (0..values.len())
-                        .map(|n| PALETTE[n % PALETTE.len()])
-                        .collect();
+                render(context, "spending", PIE_SIZE, |root| {
+                    let values: Vec<_> = categories.iter().map(|(_, n)| *n as f64).collect();
+                    let colors: Vec<_> = (0..values.len()).map(category_color).collect();
                     let labels = vec![""; values.len()];
-                    root.draw(&Pie::new(&(165, 111), &91.0, &values, &colors, &labels))?;
+                    root.draw(&Pie::new(&(320, 320), &300.0, &values, &colors, &labels))?;
                     Ok(())
                 })
             })
             .transpose();
-        let line = render(context, "cash-flow", |root| {
+        let line = render(context, "cash-flow", LINE_SIZE, |root| {
             let points: Vec<_> = summary
                 .daily_net
                 .iter()
@@ -48,29 +57,37 @@ impl Charts {
                 .collect();
             let low = points.iter().map(|p| p.1).fold(0.0, f64::min);
             let high = points.iter().map(|p| p.1).fold(0.0, f64::max);
-            let padding = ((high - low) * 0.1).max(0.01);
+            if low == 0.0 && high == 0.0 {
+                return Ok(());
+            }
+            let padding = ((high - low) * 0.1).max(0.05);
             let last = points.len() as f64;
             let mut chart = ChartBuilder::on(root)
-                .margin(12)
-                .x_label_area_size(34)
-                .y_label_area_size(75)
+                .margin(24)
+                .x_label_area_size(80)
+                .y_label_area_size(195)
                 .build_cartesian_2d(1.0..last, (low - padding)..(high + padding))?;
             chart
                 .configure_mesh()
                 .x_labels(6)
-                .y_labels(5)
+                .y_labels(6)
+                .max_light_lines(1)
                 .x_desc("Day of month")
                 .y_desc("Net ($)")
                 .axis_style(INK)
-                .label_style(("sans-serif", 11).into_font().color(&INK))
-                .axis_desc_style(("sans-serif", 12).into_font().color(&INK))
-                .light_line_style(RGBColor(41, 53, 63))
+                .label_style(("sans-serif", 34).into_font().color(&INK))
+                .axis_desc_style(("sans-serif", 32).into_font().color(&INK))
+                .light_line_style(RGBColor(225, 232, 240))
                 .x_label_formatter(&|x| format!("{x:.0}"))
                 .y_label_formatter(&|y| {
                     if high.abs().max(low.abs()) >= 100_000.0 {
-                        format!("{y:.0e}")
+                        format!("{:.0}k", y / 1000.0)
                     } else {
-                        format!("{y:.2}")
+                        if high - low >= 10.0 {
+                            format!("{y:.0}")
+                        } else {
+                            format!("{y:.2}")
+                        }
                     }
                 })
                 .draw()?;
@@ -80,89 +97,162 @@ impl Charts {
             ))?;
             chart.draw_series(LineSeries::new(
                 points.iter().copied(),
-                PALETTE[0].stroke_width(2),
+                PALETTE[0].stroke_width(6),
             ))?;
-            chart.draw_series(
-                points
-                    .into_iter()
-                    .map(|p| Circle::new(p, 2, PALETTE[0].filled())),
-            )?;
+            chart.draw_series(points.into_iter().map(|p| {
+                Circle::new(
+                    p,
+                    6,
+                    (if p.1 < 0.0 {
+                        RGBColor(179, 71, 63)
+                    } else if p.1 > 0.0 {
+                        RGBColor(12, 121, 92)
+                    } else {
+                        PALETTE[0]
+                    })
+                    .filled(),
+                )
+            }))?;
             Ok(())
         });
-        Self { summary, pie, line }
+        Self {
+            summary,
+            categories,
+            pie,
+            line,
+        }
     }
 
     pub(super) fn show(&self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            for (name, amount) in [
-                ("Income", self.summary.income),
-                ("Expenses", self.summary.expenses),
-                ("Net cash flow", self.summary.income - self.summary.expenses),
-            ] {
-                ui.group(|ui| {
-                    ui.label(name);
-                    ui.strong(money(amount));
-                });
+        ui.columns(3, |columns| {
+            for (column, (name, amount, color)) in columns.iter_mut().zip([
+                (
+                    "Income",
+                    self.summary.income,
+                    egui::Color32::from_rgb(14, 111, 84),
+                ),
+                (
+                    "Expenses",
+                    self.summary.expenses,
+                    egui::Color32::from_rgb(159, 65, 52),
+                ),
+                (
+                    "Net Cash Flow",
+                    self.summary.income - self.summary.expenses,
+                    if self.summary.expenses > self.summary.income {
+                        egui::Color32::from_rgb(159, 65, 52)
+                    } else {
+                        super::BLUE
+                    },
+                ),
+            ]) {
+                egui::Frame::group(column.style())
+                    .fill(egui::Color32::WHITE)
+                    .inner_margin(10)
+                    .show(column, |ui| {
+                        ui.set_width((ui.available_width() - 2.0).max(60.0));
+                        ui.label(name);
+                        ui.label(
+                            egui::RichText::new(money(amount))
+                                .size(20.0)
+                                .strong()
+                                .color(color),
+                        );
+                    });
             }
         });
-        ui.horizontal_top(|ui| {
-            ui.group(|ui| {
-                ui.vertical(|ui| {
-                    ui.set_width(WIDTH as f32);
-                    ui.strong("Monthly spending by category");
-                    match &self.pie {
-                        Ok(Some(texture)) => {
-                            ui.image(texture);
-                            egui::ScrollArea::vertical()
-                                .id_salt("spending_categories")
-                                .max_height(82.0)
-                                .show(ui, |ui| {
-                                    for (i, (name, &value)) in
-                                        self.summary.spending.iter().enumerate()
-                                    {
-                                        let RGBColor(r, g, b) = PALETTE[i % PALETTE.len()];
-                                        ui.horizontal(|ui| {
-                                            let (swatch, _) = ui.allocate_exact_size(
-                                                egui::vec2(9.0, 9.0),
-                                                egui::Sense::hover(),
-                                            );
-                                            ui.painter().circle_filled(
-                                                swatch.center(),
-                                                4.0,
-                                                egui::Color32::from_rgb(r, g, b),
-                                            );
-                                            ui.label(format!(
-                                                "{name} · {} ({:.1}%)",
-                                                money(value),
-                                                100.0 * value as f64 / self.summary.expenses as f64
-                                            ));
-                                        });
-                                    }
+        ui.add_space(8.0);
+        let wide = ui.available_width() >= 740.0;
+        let width = if wide {
+            (ui.available_width() - 50.0) / 2.0
+        } else {
+            ui.available_width() - 24.0
+        };
+        let layout = if wide {
+            egui::Layout::left_to_right(egui::Align::Min)
+        } else {
+            egui::Layout::top_down(egui::Align::Min)
+        };
+        ui.with_layout(layout, |ui| {
+            egui::Frame::group(ui.style())
+                .fill(egui::Color32::WHITE)
+                .show(ui, |ui| {
+                    ui.vertical(|ui| {
+                        ui.set_width(width);
+                        ui.strong("Monthly spending by category");
+                        match &self.pie {
+                            Ok(Some(texture)) => {
+                                ui.horizontal_top(|ui| {
+                                    let diameter = width * 0.40;
+                                    ui.add(
+                                        egui::Image::new(texture)
+                                            .fit_to_exact_size(egui::Vec2::splat(diameter)),
+                                    );
+                                    ui.vertical(|ui| {
+                                        ui.set_width(width - diameter - 12.0);
+                                        egui::ScrollArea::vertical()
+                                            .id_salt("spending_categories")
+                                            .max_height((width * 0.5).max(200.0))
+                                            .show(ui, |ui| {
+                                                for (i, (name, value)) in
+                                                    self.categories.iter().enumerate()
+                                                {
+                                                    let RGBColor(r, g, b) = category_color(i);
+                                                    ui.horizontal(|ui| {
+                                                        let (rect, _) = ui.allocate_exact_size(
+                                                            egui::vec2(9.0, 9.0),
+                                                            egui::Sense::hover(),
+                                                        );
+                                                        ui.painter().circle_filled(
+                                                            rect.center(),
+                                                            4.0,
+                                                            egui::Color32::from_rgb(r, g, b),
+                                                        );
+                                                        ui.label(name);
+                                                    });
+                                                    ui.label(format!(
+                                                        "{}  /  {:.1}%",
+                                                        money(*value),
+                                                        100.0 * *value as f64
+                                                            / self.summary.expenses as f64
+                                                    ));
+                                                }
+                                            });
+                                    });
                                 });
+                            }
+                            Ok(None) => {
+                                ui.label("No expenses for this month.");
+                            }
+                            Err(message) => {
+                                ui.label(message);
+                            }
                         }
-                        Ok(None) => {
-                            ui.label("No expenses for this month.");
+                    })
+                });
+            egui::Frame::group(ui.style())
+                .fill(egui::Color32::WHITE)
+                .show(ui, |ui| {
+                    ui.vertical(|ui| {
+                        ui.set_width(width);
+                        ui.strong("Daily net cash flow");
+                        if self.summary.daily_net.iter().all(|v| *v == 0) {
+                            ui.label("No net movement during this month.");
+                            return;
                         }
-                        Err(message) => {
-                            ui.label(message);
+                        match &self.line {
+                            Ok(texture) => {
+                                ui.add(
+                                    egui::Image::new(texture)
+                                        .fit_to_exact_size(egui::vec2(width, width * 0.5)),
+                                );
+                            }
+                            Err(message) => {
+                                ui.label(message);
+                            }
                         }
-                    }
-                })
-            });
-            ui.group(|ui| {
-                ui.vertical(|ui| {
-                    ui.set_width(WIDTH as f32);
-                    ui.strong("Daily net cash flow");
-                    match &self.line {
-                        Ok(texture) => {
-                            ui.image(texture);
-                        }
-                        Err(message) => {
-                            ui.label(message);
-                        }
-                    }
-                })
-            });
+                    })
+                });
         });
     }
 }
@@ -172,16 +262,17 @@ type Bitmap<'a> = DrawingArea<BitMapBackend<'a>, plotters::coord::Shift>;
 fn render(
     context: &egui::Context,
     label: &str,
+    (width, height): (u32, u32),
     draw: impl FnOnce(&Bitmap<'_>) -> Result<(), Box<dyn std::error::Error>>,
 ) -> Result<egui::TextureHandle, String> {
-    let mut pixels = vec![0; (WIDTH * HEIGHT * 3) as usize];
+    let mut pixels = vec![0; (width * height * 3) as usize];
     {
-        let root = BitMapBackend::with_buffer(&mut pixels, (WIDTH, HEIGHT)).into_drawing_area();
+        let root = BitMapBackend::with_buffer(&mut pixels, (width, height)).into_drawing_area();
         root.fill(&BACKGROUND)
             .map_err(|e| format!("Chart background: {e}"))?;
         draw(&root).map_err(|e| format!("Could not render chart: {e}"))?;
         root.present().map_err(|e| format!("Chart output: {e}"))?;
     }
-    let image = egui::ColorImage::from_rgb([WIDTH as usize, HEIGHT as usize], &pixels);
+    let image = egui::ColorImage::from_rgb([width as usize, height as usize], &pixels);
     Ok(context.load_texture(label, image, egui::TextureOptions::LINEAR))
 }

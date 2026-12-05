@@ -114,10 +114,17 @@ pub fn parse_amount(input: &str) -> Option<i64> {
 /// Format exact cents as dollars.
 pub fn money(cents: i128) -> String {
     let n = cents.unsigned_abs();
+    let whole = (n / 100).to_string();
+    let mut dollars = String::with_capacity(whole.len() + whole.len() / 3);
+    for (index, digit) in whole.bytes().enumerate() {
+        if index > 0 && (whole.len() - index).is_multiple_of(3) {
+            dollars.push(',');
+        }
+        dollars.push(char::from(digit));
+    }
     format!(
-        "{}${}.{:02}",
+        "{}${dollars}.{:02}",
         if cents < 0 { "-" } else { "" },
-        n / 100,
         n % 100
     )
 }
