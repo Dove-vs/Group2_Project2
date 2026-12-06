@@ -218,7 +218,7 @@ impl Ledger {
                     .find(|a| a.id == self.form.account_id)
                     .map_or("Select account", |a| &a.name);
                 egui::ComboBox::from_id_salt("account")
-                    .width(150.0)
+                    .width(202.0)
                     .selected_text(name)
                     .show_ui(ui, |ui| {
                         for a in &self.accounts {
@@ -241,7 +241,7 @@ impl Ledger {
                     ui.label(label);
                     ui.add(
                         egui::TextEdit::singleline(value)
-                            .desired_width(150.0)
+                            .desired_width(196.0)
                             .hint_text(hint),
                     );
                     ui.end_row();
@@ -338,7 +338,16 @@ impl Ledger {
                         ] {
                             ui.vertical(|ui| {
                                 ui.set_min_width(width);
-                                ui.strong(title);
+                                if title == "Amount" {
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            ui.strong(title);
+                                        },
+                                    );
+                                } else {
+                                    ui.strong(title);
+                                }
                             });
                         }
                         ui.end_row();
@@ -365,7 +374,13 @@ impl Ledger {
                             );
                             ui.add(egui::Label::new(&e.category).wrap())
                                 .on_hover_text(&e.category);
-                            ui.label(money(i128::from(e.amount_cents)));
+                            ui.allocate_ui_with_layout(
+                                egui::vec2(89.0, 18.0),
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    ui.monospace(money(i128::from(e.amount_cents)));
+                                },
+                            );
                             ui.add(egui::Label::new(&e.description).wrap())
                                 .on_hover_text(&e.description);
                             ui.horizontal(|ui| {
@@ -657,6 +672,11 @@ fn main() -> eframe::Result {
         Box::new(move |creation| {
             creation.egui_ctx.set_theme(egui::ThemePreference::Light);
             creation.egui_ctx.style_mut(|style| {
+                style.visuals.selection.bg_fill = Color32::from_rgb(193, 220, 249);
+                style.visuals.faint_bg_color = Color32::from_rgb(233, 240, 248);
+                style.visuals.window_fill = Color32::WHITE;
+                style.visuals.extreme_bg_color = Color32::from_rgb(235, 241, 248);
+                style.spacing.window_margin = egui::Margin::same(12);
                 style.spacing.item_spacing = egui::vec2(9.0, 7.0);
                 style.spacing.button_padding = egui::vec2(9.0, 5.0);
                 style.visuals.panel_fill = Color32::from_rgb(244, 247, 251);

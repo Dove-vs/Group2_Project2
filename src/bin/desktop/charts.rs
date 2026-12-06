@@ -75,8 +75,8 @@ impl Charts {
                 .x_desc("Day of month")
                 .y_desc("Net ($)")
                 .axis_style(INK)
-                .label_style(("sans-serif", 34).into_font().color(&INK))
-                .axis_desc_style(("sans-serif", 32).into_font().color(&INK))
+                .label_style(("sans-serif", 40).into_font().color(&INK))
+                .axis_desc_style(("sans-serif", 36).into_font().color(&INK))
                 .light_line_style(RGBColor(225, 232, 240))
                 .x_label_formatter(&|x| format!("{x:.0}"))
                 .y_label_formatter(&|y| {
@@ -154,7 +154,7 @@ impl Charts {
                         ui.label(name);
                         ui.label(
                             egui::RichText::new(money(amount))
-                                .size(20.0)
+                                .size(24.0)
                                 .strong()
                                 .color(color),
                         );
@@ -162,7 +162,7 @@ impl Charts {
             }
         });
         ui.add_space(8.0);
-        let wide = ui.available_width() >= 740.0;
+        let wide = ui.available_width() >= 880.0;
         let width = if wide {
             (ui.available_width() - 50.0) / 2.0
         } else {
@@ -183,39 +183,47 @@ impl Charts {
                         match &self.pie {
                             Ok(Some(texture)) => {
                                 ui.horizontal_top(|ui| {
-                                    let diameter = width * 0.40;
+                                    let diameter = (width * 0.32).min(220.0);
                                     ui.add(
                                         egui::Image::new(texture)
                                             .fit_to_exact_size(egui::Vec2::splat(diameter)),
                                     );
                                     ui.vertical(|ui| {
                                         ui.set_width(width - diameter - 12.0);
-                                        egui::ScrollArea::vertical()
-                                            .id_salt("spending_categories")
-                                            .max_height((width * 0.5).max(200.0))
+                                        egui::Grid::new("category_legend")
+                                            .min_col_width(0.0)
+                                            .spacing([6.0, 6.0])
                                             .show(ui, |ui| {
                                                 for (i, (name, value)) in
                                                     self.categories.iter().enumerate()
                                                 {
                                                     let RGBColor(r, g, b) = category_color(i);
-                                                    ui.horizontal(|ui| {
-                                                        let (rect, _) = ui.allocate_exact_size(
-                                                            egui::vec2(9.0, 9.0),
-                                                            egui::Sense::hover(),
-                                                        );
-                                                        ui.painter().circle_filled(
-                                                            rect.center(),
-                                                            4.0,
-                                                            egui::Color32::from_rgb(r, g, b),
-                                                        );
-                                                        ui.label(name);
-                                                    });
+                                                    let (rect, _) = ui.allocate_exact_size(
+                                                        egui::vec2(9.0, 12.0),
+                                                        egui::Sense::hover(),
+                                                    );
+                                                    ui.painter().circle_filled(
+                                                        rect.center(),
+                                                        4.0,
+                                                        egui::Color32::from_rgb(r, g, b),
+                                                    );
+                                                    ui.allocate_ui(
+                                                        egui::vec2(
+                                                            (width - diameter - 160.0)
+                                                                .clamp(76.0, 160.0),
+                                                            16.0,
+                                                        ),
+                                                        |ui| {
+                                                            ui.add(egui::Label::new(name).wrap());
+                                                        },
+                                                    );
+                                                    ui.monospace(money(*value));
                                                     ui.label(format!(
-                                                        "{}  /  {:.1}%",
-                                                        money(*value),
+                                                        "{:.1}%",
                                                         100.0 * *value as f64
                                                             / self.summary.expenses as f64
                                                     ));
+                                                    ui.end_row();
                                                 }
                                             });
                                     });
