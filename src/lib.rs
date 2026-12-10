@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 pub mod api;
+/// Default loopback endpoint for standalone processes. The launcher supplies its selected port.
 pub const ADDRESS: &str = "127.0.0.1:3802";
 
 /// Local ledger owner.
@@ -31,6 +32,7 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// Return the lowercase direction stored in SQLite and represented in JSON.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Income => "income",

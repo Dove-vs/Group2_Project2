@@ -41,4 +41,4 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo doc --locked --no-deps --open
 ```
 
-See [Windows verification and screenshots](TESTING.md). The private [GitHub repository](https://github.com/Dove-vs/Group2_Project2) and existing PDF correspond to the earlier submission. This software acceptance build is local.
+See the [final English report](submission/Group2_Project2_Report.pdf) for the API contract and the $874.50 to $850.00 Windows acceptance check. The root-level PDF is an earlier report. Historical [Windows verification](TESTING.md) provides additional operating scenarios. After running cargo doc, open target/doc/finance_tracker/index.html. The [hosted repository](https://github.com/Dove-vs/Group2_Project2) is private and requires reviewer access.
